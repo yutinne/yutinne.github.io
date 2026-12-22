@@ -518,6 +518,16 @@ body {
 }
 .form-radio-row { display: flex; gap: 18px; margin: 6px 0 2px; }
 .form-radio-row label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+/* 第56轮：排期表顶部类别筛选条（方案A，只占一行，不挤压宽表格） */
+.sched-cat-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.sched-cat-label { font-size: 11px; letter-spacing: 1px; color: var(--ink-3); }
+.sched-cat-chip {
+  padding: 5px 12px; font-size: 12px; cursor: pointer; user-select: none;
+  color: var(--ink-2); background: var(--cream-2);
+  border: 1px solid var(--line-2); border-radius: 14px; transition: all .15s;
+}
+.sched-cat-chip:hover { border-color: var(--brown); color: var(--ink); }
+.sched-cat-chip.active { background: var(--brown); border-color: var(--brown); color: white; font-weight: 600; }
 .tabs-row {
   display: flex; align-items: center;
   margin-bottom: 20px; border-bottom: 1px solid var(--line);
@@ -1352,6 +1362,7 @@ body {
           <div class="page-sub" id="scheduleSub" contenteditable="true" style="outline:none;" data-edit-field="scheduleSub" data-per-project="true" data-page-node-id="K7rQnkLqvsSxbquslaJdcP">执行环节细分到每个任务节点，让节奏可量化。</div>
         </div>
       </div>
+      <div class="sched-cat-filter" id="schedCatFilter"></div>
       <div class="tabs-row" data-page-node-id="I22yBtaiFogmRsK1amJf94">
         <div class="tabs" id="scheduleTabs" data-page-node-id="dz72ZRWdd9IlDtpjexksll"></div>
         <div class="tab-add" id="addScheduleProjectBtn" data-page-node-id="VmLehdH2ePzdDE1ENqf7ZX">+ 新建项目</div>
@@ -3056,17 +3067,35 @@ function daysBetween(a, b) {
 }
 
 /* ============== Schedule ============== */
+/* 第56轮：排期表顶部类别筛选（方案A）。'__all__' = 全部；纯 UI 态，不写入同步数据 */
+let activeSchedCat = '__all__';
+function renderSchedCatFilter() {
+  const box = $('#schedCatFilter');
+  if (!box) return;
+  const names = { __all__: '全部' };
+  getCategories().forEach(c => { names[c.key] = c.name; });
+  const chips = ['__all__'].concat(getCategories().map(c => c.key));
+  box.innerHTML = '<span class="sched-cat-label">按类别筛选</span>' + chips.map(k =>
+    `<span class="sched-cat-chip ${k === activeSchedCat ? 'active' : ''}" data-act="sched-cat-filter" data-cat="${esc(k)}" title="只看「${esc(names[k] || k)}」的项目排期，再点一次回到全部">${esc(names[k] || k)}</span>`
+  ).join('');
+}
+function setSchedCatFilter(key) {
+  /* 点已选中的类别 = 收起筛选，回到「全部」 */
+  activeSchedCat = (key && key === activeSchedCat) ? '__all__' : (key || '__all__');
+  renderSchedule();
+}
 /* 排期表顶部项目标签：按住拖动调整项目顺序（顺序 = state.projects 数组顺序，与项目卡片联动） */
 function renderScheduleTabs() {
   const tabs = $('#scheduleTabs');
   tabs.innerHTML = '';
   /* 第51轮：归档项目不在排期表标签栏显示；当前选中若已归档则兜底切到首个未归档项目 */
   const schedProjects = state.projects.filter(p => !p.archived);
-  const curStillVisible = schedProjects.some(p => p.id === currentScheduleProject);
+  const shown = activeSchedCat === '__all__' ? schedProjects : schedProjects.filter(p => projectInCategory(p, activeSchedCat));
+  const curStillVisible = shown.some(p => p.id === currentScheduleProject);
   if (!curStillVisible) {
-    currentScheduleProject = schedProjects.length ? schedProjects[0].id : null;
+    currentScheduleProject = shown.length ? shown[0].id : null;
   }
-  schedProjects.forEach(p => {
+  shown.forEach(p => {
     const t = document.createElement('div');
     t.className = 'tab' + (p.id === currentScheduleProject ? ' active' : '');
     t.draggable = true;
@@ -3088,10 +3117,15 @@ function renderScheduleTabs() {
 function renderSchedule() {
   /* 表格重绘后旧选区失效，重置 */
   fmtSel.pid = null; fmtSel.sub = ''; fmtSel.r0 = fmtSel.r1 = fmtSel.c0 = fmtSel.c1 = -1;
+  renderSchedCatFilter();
   renderScheduleTabs();
 
   const proj = state.projects.find(p => p.id === currentScheduleProject);
-  if (!proj) { $('#scheduleContent').innerHTML = '<div class="empty">请先创建一个项目</div>'; return; }
+  if (!proj) {
+    const hasAny = state.projects.some(p => !p.archived);
+    $('#scheduleContent').innerHTML = '<div class="empty">' + (hasAny ? '该类别下暂无项目，点上方「全部」查看所有项目' : '请先创建一个项目') + '</div>';
+    return;
+  }
   if (!state.schedule[proj.id]) {
     state.schedule[proj.id] = { info: { name: proj.name, category: proj.category, manager: '', coordinator: '', plan: '未设定', startDate: cnDate(proj.startDate), progress: 0, planHistory: [], _templateApplied: true, slogan: '', createdAt: localStamp(), updatedAt: localStamp(), startDateManual: false }, ...getTemplateSchedule() };
     saveLocal();
@@ -4237,7 +4271,7 @@ function addCategoryFromInput(selectId) {
   if (sel) sel.innerHTML = catOptionsHtml(key, '');
   input.value = '';
   toast('已新增类别：' + name, 'success');
-  renderProjects(); renderArchive();
+  renderProjects(); renderArchive(); renderSchedule(); /* 第56轮：同步刷新排期表顶部的类别筛选条 */
 }
 /* 排期表最早的开始时间（cnDate 格式），无有效日期返回 null */
 function earliestExecStart(pid) {
@@ -5591,6 +5625,7 @@ document.addEventListener('click', (e) => {
     case 'del-project': delProject(id); break;
     case 'add-category': addCategoryFromInput(t.dataset.select); break;
     case 'cat-filter': setCatFilter(t.dataset.cat); break;
+    case 'sched-cat-filter': setSchedCatFilter(t.dataset.cat); break;
     case 'save-sub': saveSubSection(pid); break;
     case 'add-exec-task': addExecTask(currentScheduleProject); break;
     case 'toggle-exec-status': toggleExecStatus(id); break;
@@ -5995,7 +6030,7 @@ $('#userCard').addEventListener('click', editUser);
 $('#addProjectBtn').addEventListener('click', () => openProjectModal('__new'));
 $('#addUrgentBtn').addEventListener('click', () => openAddUrgentModal());
 $('#addInspBtn').addEventListener('click', addInspiration);
-$('#addScheduleProjectBtn').addEventListener('click', () => openProjectModal('__new'));
+$('#addScheduleProjectBtn').addEventListener('click', () => { activeSchedCat = '__all__'; openProjectModal('__new'); });
 $('#dupScheduleProjectBtn').addEventListener('click', duplicateScheduleProject);
 /* 本周任务：添加 / 恢复默认排序 */
 $('#weekTaskAddBtn').addEventListener('click', showWeekTaskAddForm);
