@@ -414,17 +414,11 @@ body {
   border: 1px solid var(--line); box-shadow: var(--shadow-sm);
   cursor: pointer; transition: all .2s; position: relative; overflow: hidden;
 }
+/* 第54轮：类别色条改为按类别自动配色（内联 --cat-color 驱动），新增类别无需改 CSS */
 .project-card::before {
   content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
-  background: var(--brown);
+  background: var(--cat-color, var(--brown));
 }
-.project-card.cat-makeup::before { background: var(--brown); }
-.project-card.cat-tools::before { background: var(--teal-dark); }
-.project-card.cat-film::before { background: var(--brown); }
-.project-card.cat-marketing::before { background: var(--yellow); }
-.project-card.cat-operations::before { background: #8A6BAB; }
-.project-card.cat-design::before { background: var(--teal-dark); }
-.project-card.cat-product::before { background: var(--green); }
 .project-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
 .project-cat { font-size: 11px; color: var(--ink-3); letter-spacing: 1px; margin-bottom: 6px; }
 .project-name { font-size: 18px; font-weight: 700; color: var(--ink); margin: 0 0 10px; line-height: 1.3; }
@@ -456,10 +450,7 @@ body {
 .project-miles .pm-sep { color: var(--line-2); }
 .project-miles .pm-value.empty { color: var(--ink-3); font-weight: 500; font-size: 11px; font-style: italic; }
 .progress { height: 6px; background: var(--cream); border-radius: 3px; overflow: hidden; position: relative; }
-.progress-bar { height: 100%; border-radius: 3px; background: var(--brown); transition: width .3s; }
-.project-card.cat-marketing .progress-bar { background: var(--yellow); }
-.project-card.cat-makeup .progress-bar { background: var(--brown); }
-.project-card.cat-tools .progress-bar { background: var(--teal-dark); }
+.progress-bar { height: 100%; border-radius: 3px; background: var(--cat-color, var(--brown)); transition: width .3s; }
 .project-foot { display: flex; justify-content: space-between; margin-top: 8px; font-size: 11px; color: var(--ink-3); }
 .project-foot .pct { font-weight: 600; color: var(--ink); }
 .project-card [contenteditable="true"] { outline: none; border-radius: 4px; cursor: text; transition: background .15s, box-shadow .15s; }
@@ -992,6 +983,10 @@ body {
   color: var(--ink); transition: border-color .15s;
 }
 .form-input:focus, .form-textarea:focus, .form-select:focus { border-color: var(--brown); }
+/* 第54轮：类别下拉旁的「快速新增类别」行 */
+.cat-add-line { display: flex; gap: 8px; margin-top: 8px; align-items: stretch; }
+.cat-add-line .form-input { flex: 1; min-width: 0; }
+.cat-add-btn { flex: 0 0 auto; white-space: nowrap; padding: 8px 12px; font-size: 12px; }
 .form-textarea { resize: vertical; min-height: 80px; }
 .form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .toast {
@@ -1483,6 +1478,14 @@ const defaultState = {
     inspirationTitle: '灵感碎片', inspirationSub: '随手记下那些会发光的念头，下一颗种子就从这里开始。点击便签可改色吸色。',
     reviewTitle: '看见自己真正完成了什么', reviewSubTitle: '我不是忙了一天，我是推进了这些事', reviewSub: '真实完成的工作会自动沉淀在这里。'
   },
+  /* 第54轮：项目类别清单（可自定义，随 state 云端同步）。key 用于标识，name 展示，color 自动配色。
+     预置彩妆/工具（历史）+ 粉扑类/家清类（用户本次要求新增）。 */
+  categories: [
+    { key: 'makeup', name: '彩妆类', color: '#70513A' },
+    { key: 'tools', name: '工具类', color: '#6BAEB6' },
+    { key: 'puff', name: '粉扑类', color: '#C97D44' },
+    { key: 'homeclean', name: '家清类', color: '#4A8266' }
+  ],
   projects: [
     { id: 'p1', name: '三部曲控本-翠黛', category: '彩妆类', categoryKey: 'makeup', startDate: '2026-08-01', endDate: '2026-09-04', progress: 0, nextStep: '产品提案', color: 'brown' },
     { id: 'p2', name: '618大促活动筹备', category: '工具类', categoryKey: 'tools', startDate: '2026-06-20', endDate: '2026-09-25', progress: 0, nextStep: '活动方案策划', color: 'yellow' }
@@ -1776,6 +1779,7 @@ async function pullFromCloud() {
         _freshOrigin = false; /* 已从云端取回，恢复正常双向同步 */
         ensureCompletedAt(); /* 第20轮：云端拉回的旧数据也跑一次迁移（幂等） */
         ensureStageOrderV1(); /* 2026-11-12：云端拉回数据同步迁移环节顺序（幂等，且会把修正结果回推云端） */
+        ensureCategoriesV1(); /* 第54轮：云端拉回数据补齐内置类别（幂等，含粉扑类/家清类） */
         renderAll();
         toast('已从云端同步最新数据', 'success');
       }
@@ -2701,6 +2705,7 @@ function renderProjects() {
     const card = document.createElement('div');
     card.className = 'project-card cat-' + (p.categoryKey || 'film');
     card.dataset.pid = p.id;
+    card.style.setProperty('--cat-color', categoryColor(p));
     const auto = autoNextStep(p.id);
     const autoOn = !!(auto && !p.nextStepManual);
     const isLive = autoOn && auto.statusState === 'progress';
@@ -2751,7 +2756,7 @@ function renderArchive() {
       const cat = p.archiveCategory === 'done' ? 'done' : 'paused';
       const when = p.archivedAt ? String(p.archivedAt).slice(0, 10) : '';
       const note = p.archiveNote ? esc(p.archiveNote) : '<span class="arch-note-empty">未填写归档状态</span>';
-      return `<div class="project-card archive-card cat-${p.categoryKey || 'film'}">
+      return `<div class="project-card archive-card cat-${p.categoryKey || 'film'}" style="--cat-color:${categoryColor(p)}">
         <div class="project-cat">${esc(p.category || '')}</div>
         <h3 class="project-name">${esc(p.name)}</h3>
         <div class="project-next">归档分类：<span class="arch-label">${catLabel(cat)}</span></div>
@@ -4111,6 +4116,71 @@ function ensureStageOrderV1() {
   });
   if (changed) saveLocal();
 }
+
+/* ========== 第54轮：项目类别（可自定义新增，随 state 云端同步） ==========
+   state.categories = [{ key, name, color }]。老数据无此字段时由 defaultState 经 deepMerge 补齐。
+   配色：新增类别自动从色板取未用色；卡片色条/进度条通过内联 --cat-color 驱动。 */
+const CAT_PALETTE = ['#70513A','#6BAEB6','#C97D44','#4A8266','#8A6BAB','#B8593D','#5C8FA6','#C9A227','#7A9E7E','#B56576'];
+const DEFAULT_CATEGORIES = [
+  { key: 'makeup', name: '彩妆类', color: '#70513A' },
+  { key: 'tools', name: '工具类', color: '#6BAEB6' },
+  { key: 'puff', name: '粉扑类', color: '#C97D44' },
+  { key: 'homeclean', name: '家清类', color: '#4A8266' }
+];
+function getCategories() {
+  return (Array.isArray(state.categories) && state.categories.length) ? state.categories : DEFAULT_CATEGORIES;
+}
+/* 幂等迁移：确保内置类别（含粉扑类/家清类）存在，不覆盖用户自定义类别与颜色 */
+function ensureCategoriesV1() {
+  if (!Array.isArray(state.categories)) state.categories = DEFAULT_CATEGORIES.map(x => ({ ...x }));
+  let changed = false;
+  DEFAULT_CATEGORIES.forEach(def => {
+    if (!state.categories.some(c => c.key === def.key || c.name === def.name)) {
+      state.categories.push({ ...def }); changed = true;
+    }
+  });
+  if (changed) saveLocal();
+}
+/* 项目卡片色条颜色：按 categoryKey / category 名匹配；老数据兜底历史色 */
+function categoryColor(p) {
+  if (!p) return '#70513A';
+  const cats = getCategories();
+  const c = cats.find(x => x.key === p.categoryKey) || cats.find(x => x.name === p.category);
+  if (c && c.color) return c.color;
+  const legacy = { makeup:'#70513A', tools:'#6BAEB6', film:'#70513A', marketing:'#C99A2E', operations:'#8A6BAB', design:'#6BAEB6', product:'#4A8266' };
+  return legacy[p.categoryKey] || '#70513A';
+}
+/* 类别下拉 HTML：若当前类别是历史自由文本（不在清单内），补一个临时选中项，避免保存时被改写 */
+function catOptionsHtml(selectedKey, selectedName) {
+  const cats = getCategories();
+  let extra = '';
+  if (selectedName && !cats.some(c => c.name === selectedName)) {
+    extra = `<option value="${esc(selectedKey || '')}" data-name="${esc(selectedName)}" data-legacy="1" selected>${esc(selectedName)}</option>`;
+  }
+  return extra + cats.map(c =>
+    `<option value="${esc(c.key)}" data-name="${esc(c.name)}" data-color="${esc(c.color || '')}" ${(!extra && c.key === selectedKey) ? 'selected' : ''}>${esc(c.name)}</option>`
+  ).join('');
+}
+/* 从下拉旁的快速输入框新增类别：自动配色 → 写入 state.categories → 同步刷新下拉并选中 */
+function addCategoryFromInput(selectId) {
+  const input = document.getElementById(selectId + '_newcat');
+  if (!input) return;
+  const name = input.value.trim();
+  if (!name) { toast('请输入类别名称', 'error'); return; }
+  const cats = getCategories();
+  if (cats.some(c => c.name === name)) { toast('该类别已存在', 'info'); input.value = ''; return; }
+  const used = new Set(cats.map(c => c.color));
+  const color = CAT_PALETTE.find(c => !used.has(c)) || CAT_PALETTE[cats.length % CAT_PALETTE.length];
+  const key = 'c_' + Date.now().toString(36);
+  if (!Array.isArray(state.categories)) state.categories = DEFAULT_CATEGORIES.map(x => ({ ...x }));
+  state.categories.push({ key, name, color });
+  saveLocal();
+  const sel = document.getElementById(selectId);
+  if (sel) sel.innerHTML = catOptionsHtml(key, '');
+  input.value = '';
+  toast('已新增类别：' + name, 'success');
+  renderProjects(); renderArchive();
+}
 /* 排期表最早的开始时间（cnDate 格式），无有效日期返回 null */
 function earliestExecStart(pid) {
   const s = state.schedule[pid];
@@ -4706,21 +4776,23 @@ function closeModal() {
 function openProjectModal(pid) {
   const isNew = pid === '__new';
   const data = isNew ? { name: '', category: '彩妆类', categoryKey: 'makeup', startDate: today(), endDate: '', nextStep: '' } : { ...state.projects.find(x => x.id === pid) };
-  const cats = [
-    { key: 'makeup', name: '彩妆类' },
-    { key: 'tools', name: '工具类' }
-  ];
+  /* 第54轮：项目分类改为可自定义新增的下拉 + 快速新增输入框 */
+  const catField = `
+      <div class="form-row"><label class="form-label">项目分类</label>
+        <select class="form-select" id="pf-cat">${catOptionsHtml(data.categoryKey, data.category)}</select>
+        <div class="cat-add-line"><input class="form-input" id="pf-cat_newcat" placeholder="新增类别，例如：家清类" data-enter-cat="pf-cat"><button type="button" class="btn ghost cat-add-btn" data-act="add-category" data-select="pf-cat">＋ 新增类别</button></div>
+      </div>`;
   if (isNew) {
     openModal('新建项目', `
       <div class="form-row"><label class="form-label">项目名称</label><input class="form-input" id="pf-name" value="${esc(data.name)}" placeholder="请输入项目名称"></div>
-      <div class="form-row"><label class="form-label">项目分类</label><select class="form-select" id="pf-cat">${cats.map(c => `<option value="${c.key}" ${c.key === data.categoryKey ? 'selected' : ''} data-name="${c.name}">${c.name}</option>`).join('')}</select></div>
+      ${catField}
       <div class="form-row"><label class="form-label">开始时间</label><input class="form-input" id="pf-start" type="date" value="${data.startDate}"></div>
     `, `<button class="btn ghost" data-act="modal-close">取消</button><button class="btn" data-act="save-project" data-id="${pid}">创建</button>`);
   } else {
     openModal('编辑项目', `
       <div class="form-row"><label class="form-label">项目名称</label><input class="form-input" id="pf-name" value="${esc(data.name)}"></div>
       <div class="form-row-2">
-        <div class="form-row"><label class="form-label">类别</label><select class="form-select" id="pf-cat">${cats.map(c => `<option value="${c.key}" ${c.key === data.categoryKey ? 'selected' : ''} data-name="${c.name}">${c.name}</option>`).join('')}</select></div>
+        ${catField}
         <div class="form-row"><label class="form-label">开始日期</label><input class="form-input" id="pf-start" type="date" value="${data.startDate}"></div>
       </div>
       <div class="form-row-2">
@@ -4763,13 +4835,20 @@ function openAddUrgentModal() {
 function openEditInfoModal(pid) {
   const s = state.schedule[pid];
   if (!s) return;
+  /* 第54轮：项目类别改为可自定义新增的下拉（兼容历史自由文本）；项目名称为唯一可编辑文本源 */
+  const p = state.projects.find(x => x.id === pid);
+  const curCatName = s.info.category || (p && p.category) || '';
+  const curCatKey = (p && p.categoryKey) || '';
   openModal('编辑项目基本信息', `
     <div class="form-row"><label class="form-label">项目名称</label><input class="form-input" id="ei-name" value="${esc(s.info.name)}"></div>
-    <div class="form-row-2">
-      <div class="form-row"><label class="form-label">项目类别</label><input class="form-input" id="ei-category" value="${esc(s.info.category)}"></div>
-      <div class="form-row"><label class="form-label">项目经理</label><input class="form-input" id="ei-manager" value="${esc(s.info.manager)}"></div>
+    <div class="form-row"><label class="form-label">项目类别</label>
+      <select class="form-select" id="ei-category">${catOptionsHtml(curCatKey, curCatName)}</select>
+      <div class="cat-add-line"><input class="form-input" id="ei-category_newcat" placeholder="新增类别，例如：粉扑类" data-enter-cat="ei-category"><button type="button" class="btn ghost cat-add-btn" data-act="add-category" data-select="ei-category">＋ 新增类别</button></div>
     </div>
-    <div class="form-row"><label class="form-label">协同部门</label><input class="form-input" id="ei-coordinator" value="${esc(s.info.coordinator)}"></div>
+    <div class="form-row-2">
+      <div class="form-row"><label class="form-label">项目经理</label><input class="form-input" id="ei-manager" value="${esc(s.info.manager)}"></div>
+      <div class="form-row"><label class="form-label">协同部门</label><input class="form-input" id="ei-coordinator" value="${esc(s.info.coordinator)}"></div>
+    </div>
     <div class="form-row-2">
       <div class="form-row"><label class="form-label">计划到仓时间</label><input class="form-input" id="ei-plan" value="${esc(s.info.plan)}" placeholder="例：2026年9月15日"></div>
       <div class="form-row"><label class="form-label">开始日期</label><input class="form-input" id="ei-startDate" value="${esc(s.info.startDate)}" placeholder="留空则自动取排期表最早开始时间"></div>
@@ -4928,7 +5007,8 @@ function saveProject(pid) {
   const nextStepManual = editingProj
     ? (next !== (editingProj.nextStep || '') ? !!next : !!editingProj.nextStepManual)
     : !!next;
-  const data = { name, category: catName, categoryKey: catKey, startDate: start, endDate: end, nextStep: next, nextStepManual, color: catKey };
+  const catColorVal = (getCategories().find(c => c.key === catKey) || {}).color || catKey;
+  const data = { name, category: catName, categoryKey: catKey, startDate: start, endDate: end, nextStep: next, nextStepManual, color: catColorVal };
   if (pid === '__new') {
     const id = uid();
     state.projects.push({ id, ...data, progress: 0 });
@@ -5154,7 +5234,13 @@ function saveInfo(pid) {
   const s = state.schedule[pid];
   if (!s) return;
   s.info.name = $('#ei-name').value.trim() || s.info.name;
-  s.info.category = $('#ei-category').value.trim() || s.info.category;
+  /* 第54轮：类别从下拉取选中项的 data-name；同步 categoryKey 供卡片配色 */
+  const catSel = $('#ei-category');
+  const catOpt = catSel && catSel.options[catSel.selectedIndex];
+  if (catOpt) {
+    const chosenName = catOpt.dataset.name || catOpt.value.trim();
+    if (chosenName) s.info.category = chosenName;
+  }
   s.info.manager = $('#ei-manager').value.trim();
   s.info.coordinator = $('#ei-coordinator').value.trim();
   s.info.plan = $('#ei-plan').value.trim();
@@ -5166,7 +5252,11 @@ function saveInfo(pid) {
     s.info.startDateManual = !!(sdVal && sdVal !== earliestExecStart(pid));
   }
   const p = state.projects.find(x => x.id === pid);
-  if (p) { p.name = s.info.name; p.category = s.info.category; }
+  if (p) {
+    p.name = s.info.name;
+    p.category = s.info.category;
+    if (catOpt && catOpt.value && !catOpt.dataset.legacy) p.categoryKey = catOpt.value; /* 下拉选了清单内类别 → 更新配色 key */
+  }
   s.info.progress = calcProjectProgress(pid);
   saveLocal(); closeModal(); renderSchedule(); renderOverview();
   toast('已保存', 'success');
@@ -5441,6 +5531,7 @@ document.addEventListener('click', (e) => {
     case 'preview-archive-schedule': openSchedulePreview(id); break;
     case 'save-project': saveProject(id); break;
     case 'del-project': delProject(id); break;
+    case 'add-category': addCategoryFromInput(t.dataset.select); break;
     case 'save-sub': saveSubSection(pid); break;
     case 'add-exec-task': addExecTask(currentScheduleProject); break;
     case 'toggle-exec-status': toggleExecStatus(id); break;
@@ -5751,6 +5842,11 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.dataset && e.target.dataset.atType) {
     e.preventDefault();
     saveNewTask(e.target.dataset.atType);
+  }
+  /* 第54轮：新增类别输入框回车 = 直接新增类别 */
+  if (e.key === 'Enter' && e.target.dataset && e.target.dataset.enterCat) {
+    e.preventDefault();
+    addCategoryFromInput(e.target.dataset.enterCat);
   }
 });
 
@@ -6172,6 +6268,7 @@ async function init() {
   backfillPlanFromBigGoods();
   ensureCompletedAt(); /* 第20轮：存量已 done 任务补 completedAt = t.end（视作准点完成），幂等 */
   ensureStageOrderV1(); /* 2026-11-12：存量项目把「初步移交采购核价」移到「确认最终内包材设计方案」之后，幂等 */
+  ensureCategoriesV1(); /* 第54轮：补齐内置类别（粉扑类/家清类），幂等，不动用户自定义 */
   initSupabase();
   window.__app = { state, save: saveLocal, render: renderAll, undo: undoLastAction, undoLen: () => undoStack.length, connBtn: { savePos: saveConnPos, resetPos: resetConnPos, applyPos: applyConnPos } };
   _bootComplete = true; /* 初始化完成前不刷新排期表 updatedAt */
