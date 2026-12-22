@@ -408,6 +408,26 @@ body {
   font-size: 13px; outline: none; color: var(--ink); font-family: inherit;
 }
 .add-input input::placeholder { color: var(--ink-3); }
+/* 第55轮：项目页「类别侧栏 + 卡片」布局（方案D，侧栏含「全部」） */
+.project-layout { display: flex; gap: 20px; align-items: flex-start; margin-top: 20px; }
+.cat-sidebar {
+  width: 168px; flex: 0 0 168px; position: sticky; top: 20px;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 12px;
+  padding: 10px 8px; box-shadow: var(--shadow-sm);
+}
+.cat-nav-title { font-size: 11px; letter-spacing: 1px; color: var(--ink-3); padding: 4px 10px 8px; }
+.cat-nav-item {
+  display: flex; align-items: center; gap: 8px; padding: 9px 10px;
+  border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--ink-2);
+  transition: background .15s, color .15s; user-select: none;
+}
+.cat-nav-item:hover { background: var(--cream-2); }
+.cat-nav-item.active { background: var(--cream-2); color: var(--ink); font-weight: 600; }
+.cat-nav-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px; background: var(--brown); }
+.cat-nav-count { margin-left: auto; font-size: 11px; color: var(--ink-3); font-weight: 400; }
+.cat-nav-item.active .cat-nav-count { color: var(--ink-2); }
+.project-main { flex: 1; min-width: 0; }
+.project-main .project-grid { margin-top: 0; }
 .project-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 20px; }
 .project-card {
   background: var(--paper); border-radius: 12px; padding: 18px 20px;
@@ -1017,6 +1037,7 @@ body {
 .save-flash .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
 @media (max-width: 1080px) {
   .stat-grid { grid-template-columns: repeat(2, 1fr); }
+  .cat-sidebar { width: 140px; flex-basis: 140px; }
   .project-grid { grid-template-columns: 1fr 1fr; }
   .cmd-grid { grid-template-columns: 1fr; }
   .form-row-2 { grid-template-columns: 1fr; }
@@ -1029,6 +1050,10 @@ body {
   .main { margin-left: 0; padding: 16px; }
   .mobile-bar { display: flex; }
   .stat-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .project-layout { flex-direction: column; gap: 12px; }
+  .cat-sidebar { width: 100%; flex: none; position: static; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; }
+  .cat-nav-title { width: 100%; padding: 2px 4px 4px; }
+  .cat-nav-item { padding: 6px 10px; }
   .project-grid { grid-template-columns: 1fr; }
   .page-title { font-size: 20px; }
   .stat-value { font-size: 26px; }
@@ -1293,7 +1318,10 @@ body {
       <div class="page-sub" style="font-size: 11px; letter-spacing: 2px; color: var(--ink-3); margin-top: 28px;" data-page-node-id="kQrHW6YliUiXUuofARZ2nU">MY WORLDS</div>
       <div class="page-title" style="font-size: 18px; font-weight: 600;" data-page-node-id="G5CdnsI8mEqQkoWAGw5zB8">我正在经营的几件大事</div>
       <div style="text-align: right; font-size: 12px; color: var(--ink-3);" id="projectCount" data-page-node-id="XEyLCSYAsxeN0ICq4sgiFZ">0 个项目</div>
-      <div class="project-grid" id="projectGrid" data-page-node-id="Ehs59TdOgi8cD7RtEKdTBM"></div>
+      <div class="project-layout">
+        <aside class="cat-sidebar" id="catSidebar"></aside>
+        <div class="project-main"><div class="project-grid" id="projectGrid" data-page-node-id="Ehs59TdOgi8cD7RtEKdTBM"></div></div>
+      </div>
     </div>
 
     <!-- =================== Page: Archive (第47轮) =================== -->
@@ -2694,14 +2722,39 @@ function moveProjectTo(dragPid, targetPid, before) {
   return true;
 }
 
+/* 第55轮：项目页类别侧栏筛选（方案D）。'__all__' = 全部；纯 UI 状态，不写入同步数据 */
+let activeCatFilter = '__all__';
+function projectInCategory(p, key) {
+  const c = getCategories().find(x => x.key === key);
+  if (!c) return false;
+  return p.categoryKey === key || p.category === c.name;
+}
+function setCatFilter(key) {
+  /* 点已选中的类别 = 收起筛选，回到「全部」 */
+  activeCatFilter = (key && key === activeCatFilter) ? '__all__' : (key || '__all__');
+  renderProjects();
+}
+function renderCatSidebar(projects) {
+  const box = $('#catSidebar');
+  if (!box) return;
+  const rows = [`<div class="cat-nav-title">按类别筛选</div>`,
+    `<div class="cat-nav-item cat-nav-all ${activeCatFilter === '__all__' ? 'active' : ''}" data-act="cat-filter" data-cat="__all__"><span class="cat-nav-dot"></span><span>全部</span><span class="cat-nav-count">${projects.length}</span></div>`];
+  getCategories().forEach(c => {
+    const n = projects.filter(p => projectInCategory(p, c.key)).length;
+    rows.push(`<div class="cat-nav-item ${activeCatFilter === c.key ? 'active' : ''}" data-act="cat-filter" data-cat="${esc(c.key)}" title="只看「${esc(c.name)}」，再点一次回到全部"><span class="cat-nav-dot" style="background:${esc(c.color || '#70513A')}"></span><span>${esc(c.name)}</span><span class="cat-nav-count">${n}</span></div>`);
+  });
+  box.innerHTML = rows.join('');
+}
 function renderProjects() {
   if (document.activeElement !== $('#projTitle')) $('#projTitle').textContent = state.pageTitles.projectsTitle;
   if (document.activeElement !== $('#projSub')) $('#projSub').textContent = state.pageTitles.projectsSub;
   const visibleProjects = state.projects.filter(p => !p.archived);
   $('#projectCount').textContent = `${visibleProjects.length} 个项目`;
+  renderCatSidebar(visibleProjects);
+  const shownProjects = activeCatFilter === '__all__' ? visibleProjects : visibleProjects.filter(p => projectInCategory(p, activeCatFilter));
   const grid = $('#projectGrid');
   grid.innerHTML = '';
-  visibleProjects.forEach(p => {
+  shownProjects.forEach(p => {
     const card = document.createElement('div');
     card.className = 'project-card cat-' + (p.categoryKey || 'film');
     card.dataset.pid = p.id;
@@ -2737,7 +2790,12 @@ function renderProjects() {
     });
     grid.appendChild(card);
   });
-  if (visibleProjects.length === 0) grid.innerHTML = '<div class="empty">' + (state.projects.length > 0 ? '所有项目都已归档，可在左侧「归档」页查看或恢复' : '还没有项目，点上方"+ 新建项目"开始') + '</div>';
+  if (shownProjects.length === 0) {
+    const msg = visibleProjects.length === 0
+      ? (state.projects.length > 0 ? '所有项目都已归档，可在左侧「归档」页查看或恢复' : '还没有项目，点上方"+ 新建项目"开始')
+      : '该类别下暂无项目，点左侧「全部」查看所有项目';
+    grid.innerHTML = '<div class="empty">' + msg + '</div>';
+  }
 }
 
 /* ===== 第47轮：项目归档（软归档，数据全保留，可恢复） =====
@@ -5532,6 +5590,7 @@ document.addEventListener('click', (e) => {
     case 'save-project': saveProject(id); break;
     case 'del-project': delProject(id); break;
     case 'add-category': addCategoryFromInput(t.dataset.select); break;
+    case 'cat-filter': setCatFilter(t.dataset.cat); break;
     case 'save-sub': saveSubSection(pid); break;
     case 'add-exec-task': addExecTask(currentScheduleProject); break;
     case 'toggle-exec-status': toggleExecStatus(id); break;
