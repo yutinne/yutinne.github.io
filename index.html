@@ -528,6 +528,18 @@ body {
 }
 .sched-cat-chip:hover { border-color: var(--brown); color: var(--ink); }
 .sched-cat-chip.active { background: var(--brown); border-color: var(--brown); color: white; font-weight: 600; }
+/* 第58轮：归档页类别筛选条 + 甘特图项目标签行（纯视图筛选，不改任何数据） */
+.arch-cat-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
+.gantt-proj-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.arch-cat-chip, .gantt-proj-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; font-size: 12px;
+  cursor: pointer; user-select: none; color: var(--ink-2); background: var(--cream-2);
+  border: 1px solid var(--line-2); border-radius: 14px; transition: all .15s;
+}
+.arch-cat-chip:hover, .gantt-proj-chip:hover { border-color: var(--brown); color: var(--ink); }
+.arch-cat-chip.active, .gantt-proj-chip.active { background: var(--brown); border-color: var(--brown); color: white; font-weight: 600; }
+.arch-cat-chip .chip-dot, .gantt-proj-chip .chip-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.arch-cat-chip.active .chip-dot, .gantt-proj-chip.active .chip-dot { box-shadow: 0 0 0 1px rgba(255,255,255,.65); }
 .tabs-row {
   display: flex; align-items: center;
   margin-bottom: 20px; border-bottom: 1px solid var(--line);
@@ -1352,6 +1364,7 @@ body {
           <div class="page-sub">归档项目的数据完整保留，随时可以恢复到项目列表。</div>
         </div>
       </div>
+      <div class="arch-cat-filter" id="archiveCatFilter"></div>
       <div class="archive-group">
         <div class="archive-group-title">✅ 项目完成 <span class="ag-count" id="archDoneCount">0 个</span></div>
         <div class="project-grid" id="archiveDoneGrid"></div>
@@ -1398,6 +1411,7 @@ body {
         <button class="btn ghost small" id="ganttTodayBtn" data-page-node-id="ClfBXS6GeeTsAVtAEK7pst">⏱ 回到今天</button>
         <span class="chips" id="ganttRange" data-page-node-id="4BJIqPDwWmdogEN1hgK3JC"></span>
       </div>
+      <div class="gantt-proj-filter" id="ganttProjFilter"></div>
       <div class="gantt-legend" id="ganttLegend" data-page-node-id="kpkV8CFirzwRgCfgiiUTiT"><span class="gantt-legend-label" data-page-node-id="Cm1DpKCd7MivdM2KGjS5ts">项目图例</span><span style="color:var(--ink-3);font-size:11px;" data-page-node-id="kYxHhZiru50UqjYVeoEmHp">（同一列出现几种颜色 = 这几天几个项目并行）</span></div>
       <div class="gantt-scrollbar" id="ganttScrollbar" title="拖动快速定位时间轴" data-page-node-id="HFBACklVTOgFGh89OXeyYO"><div class="gantt-scrollbar-inner" id="ganttScrollbarInner" data-page-node-id="Mbl25YvJKi2JY1SbhAahuc"></div></div>
       <div class="gantt-wrap" id="ganttWrap" data-page-node-id="jLOH5U5JPqSTw9ra5ZMcRI"></div>
@@ -2819,17 +2833,37 @@ function renderProjects() {
 }
 
 /* ===== 第47轮：项目归档（软归档，数据全保留，可恢复） =====
-   口径（用户确认）：归档项目只从「项目」页卡片列表收起；
-   总览统计 / 排期表 / 甘特图仍照旧包含归档项目（不牵连既有统计与联动）。 */
+   口径（用户确认）：归档项目从「项目」页卡片列表收起，不进总览/排期表/甘特图；数据完整保留可恢复。 */
+/* 第58轮：归档页顶部类别筛选（方案A）。'__all__' = 全部；纯 UI 态，不写入同步数据 */
+let activeArchiveCat = '__all__';
+function renderArchiveCatFilter() {
+  const box = $('#archiveCatFilter');
+  if (!box) return;
+  const archived = state.projects.filter(p => p.archived);
+  const chips = ['__all__'].concat(getCategories().map(c => c.key));
+  box.innerHTML = '<span class="sched-cat-label">按类别筛选</span>' + chips.map(k => {
+    const c = getCategories().find(x => x.key === k);
+    const name = k === '__all__' ? '全部' : (c ? c.name : k);
+    const n = k === '__all__' ? archived.length : archived.filter(p => projectInCategory(p, k)).length;
+    const dot = k === '__all__' ? '' : `<span class="chip-dot" style="background:${esc((c && c.color) || '#70513A')}"></span>`;
+    return `<span class="arch-cat-chip ${k === activeArchiveCat ? 'active' : ''}" data-act="archive-cat-filter" data-cat="${esc(k)}" title="只看「${esc(name)}」的归档项目，再点一次回到全部">${dot}${esc(name)} <span style="opacity:.65;font-size:11px;">${n}</span></span>`;
+  }).join('');
+}
+function setArchiveCatFilter(key) {
+  activeArchiveCat = (key && key === activeArchiveCat) ? '__all__' : (key || '__all__');
+  renderArchive();
+}
 function renderArchive() {
+  renderArchiveCatFilter();
   const doneWrap = $('#archiveDoneGrid'), pausedWrap = $('#archivePausedGrid');
   if (!doneWrap || !pausedWrap) return;
-  const done = state.projects.filter(p => p.archived && p.archiveCategory === 'done');
-  const paused = state.projects.filter(p => p.archived && p.archiveCategory === 'paused');
-  const others = state.projects.filter(p => p.archived && !p.archiveCategory); /* 兼容异常值：归入暂停 */
+  const inFilter = p => activeArchiveCat === '__all__' || projectInCategory(p, activeArchiveCat);
+  const done = state.projects.filter(p => p.archived && p.archiveCategory === 'done' && inFilter(p));
+  const paused = state.projects.filter(p => p.archived && p.archiveCategory === 'paused' && inFilter(p));
+  const others = state.projects.filter(p => p.archived && !p.archiveCategory && inFilter(p)); /* 兼容异常值：归入暂停 */
   const catLabel = c => c === 'done' ? '项目完成' : '项目暂停';
   const build = (list) => {
-    if (list.length === 0) return '<div class="empty">暂无归档项目</div>';
+    if (list.length === 0) return '<div class="empty">' + (activeArchiveCat === '__all__' ? '暂无归档项目' : '该类别下暂无归档项目，点上方「全部」查看所有归档') + '</div>';
     return list.map(p => {
       const cat = p.archiveCategory === 'done' ? 'done' : 'paused';
       const when = p.archivedAt ? String(p.archivedAt).slice(0, 10) : '';
@@ -3989,6 +4023,27 @@ function ganttProjColor(pid) {
 }
 let ganttCenterNextRender = false; // 下次渲染后把今天滚到中间（点击"回到今天"触发）
 let ganttSelectedTs = null; // 点击表头选中的日期（当天 00:00 时间戳），对应列整列高亮
+/* 第58轮：甘特图项目标签筛选（方案B）。'__all__' = 全部项目；纯 UI 态，不写入同步数据 */
+let activeGanttProject = '__all__';
+function ganttFilterProjects() {
+  return state.projects.filter(p => !p.archived && state.schedule[p.id] && (state.schedule[p.id].exec || []).length > 0);
+}
+function renderGanttProjFilter() {
+  const box = $('#ganttProjFilter');
+  if (!box) return;
+  const list = ganttFilterProjects();
+  /* 选中的项目被归档/删掉后自动回到全部，避免停留在一个永远空白的筛选 */
+  if (activeGanttProject !== '__all__' && !list.some(p => p.id === activeGanttProject)) activeGanttProject = '__all__';
+  const allChip = `<span class="gantt-proj-chip ${activeGanttProject === '__all__' ? 'active' : ''}" data-act="gantt-proj-filter" data-id="__all__" title="显示所有项目的排期">全部项目</span>`;
+  box.innerHTML = '<span class="sched-cat-label">只看项目</span>' + allChip + list.map(p => {
+    const c = GANTT_COLORS[ganttProjColor(p.id)] || '#70513A';
+    return `<span class="gantt-proj-chip ${p.id === activeGanttProject ? 'active' : ''}" data-act="gantt-proj-filter" data-id="${esc(p.id)}" title="只看「${esc(p.name)}」的排期，再点一次回到全部项目"><span class="chip-dot" style="background:${c}"></span>${esc(p.name)}</span>`;
+  }).join('');
+}
+function setGanttProjectFilter(pid) {
+  activeGanttProject = (pid && pid === activeGanttProject) ? '__all__' : (pid || '__all__');
+  renderGantt();
+}
 function ganttWindow() {
   const now = new Date();
   let start, days, label;
@@ -4042,6 +4097,7 @@ function ganttScrollTodayCenter() {
 function renderGantt() {
   if (document.activeElement !== $('#ganttTitle')) $('#ganttTitle').textContent = state.pageTitles.ganttTitle;
   if (document.activeElement !== $('#ganttSub')) $('#ganttSub').textContent = state.pageTitles.ganttSub;
+  renderGanttProjFilter(); /* 第58轮：刷新项目标签行（含选中项目被归档后的自动复位） */
   const { start, days, label } = ganttWindow();
   const winEnd = new Date(start); winEnd.setDate(start.getDate() + days - 1); winEnd.setHours(23, 59, 59, 999);
   $('#ganttRange').textContent = label === '今天居中' ? `${label} · 近${days}天` : `${label} · ${start.getFullYear()}/${start.getMonth() + 1}`;
@@ -4053,6 +4109,8 @@ function renderGantt() {
     if (!proj) return;
     /* 第51轮：归档项目不进甘特图（含图例），与排期表口径一致；恢复归档后自然回来 */
     if (proj.archived) return;
+    /* 第58轮：只看指定项目的排期条；'__all__' 时保持原有全盘视图 */
+    if (activeGanttProject !== '__all__' && pid !== activeGanttProject) return;
     (s.exec || []).forEach(t => {
       const sd = parseCnDate(t.start);
       const ed = parseCnDate(t.end);
@@ -4073,7 +4131,10 @@ function renderGantt() {
     const c = ganttProjColor(pid);
     return `<span class="gantt-legend-item"><span class="gantt-dot gantt-dot-btn" data-pid="${pid}" style="background:${GANTT_COLORS[c]}" title="点击更换「${esc(p.name)}」颜色"></span>${esc(p.name)}</span>`;
   }).join('');
-  $('#ganttLegend').innerHTML = `<span class="gantt-legend-label">项目图例</span>${legendItems || '<span style="color:var(--ink-3);font-size:11px;">当前视图暂无排期数据</span>'}<span style="color:var(--ink-3);font-size:11px;margin-left:auto;">（点击色点可换色 · 同一列出现几种颜色 = 这几天几个项目并行）</span>`;
+  const legendTip = activeGanttProject !== '__all__'
+    ? '（点击色点可换色 · 当前只看一个项目，点上方「全部项目」恢复）'
+    : '（点击色点可换色 · 同一列出现几种颜色 = 这几天几个项目并行）';
+  $('#ganttLegend').innerHTML = `<span class="gantt-legend-label">项目图例</span>${legendItems || '<span style="color:var(--ink-3);font-size:11px;">当前视图暂无排期数据</span>'}<span style="color:var(--ink-3);font-size:11px;margin-left:auto;">${legendTip}</span>`;
 
   let headerHtml = '<th class="row-label" style="min-width:200px;">任务</th>';
   const todayDate = new Date(); todayDate.setHours(0, 0, 0, 0);
@@ -4102,7 +4163,13 @@ function renderGantt() {
       : '';
     bodyHtml += `<tr class="gantt-task-row"><td class="row-label gantt-task-label" title="${esc(b.project)} · ${esc(b.name)}"><div class="gantt-label-proj"><span class="gantt-dot" style="background:${GANTT_COLORS[b.color]}"></span>${esc(b.project)}</div><div class="gantt-label-name">${esc(b.name)}</div></td><td colspan="${days}" style="position:relative; padding:0; border-left:1px solid var(--line);">${selHtml}${barInner}</td></tr>`;
   });
-  if (bars.length === 0) bodyHtml = `<tr><td colspan="${days + 1}" style="text-align:center;padding:40px;color:var(--ink-3);">当前视图没有排期任务，切换视图或去"排期表"添加任务</td></tr>`;
+  if (bars.length === 0) {
+    const selProj = state.projects.find(x => x.id === activeGanttProject);
+    const emptyTip = selProj
+      ? `「${esc(selProj.name)}」在当前视图没有排期任务，切换周/月/季度或点「回到今天」试试`
+      : '当前视图没有排期任务，切换视图或去"排期表"添加任务';
+    bodyHtml = `<tr><td colspan="${days + 1}" style="text-align:center;padding:40px;color:var(--ink-3);">${emptyTip}</td></tr>`;
+  }
   // 表格宽度 = 200(row-label) + days*32(每日期列精确 32px)，fixed 布局下与 bar/高亮条坐标一致
   $('#ganttWrap').innerHTML = `<table class="gantt-table" style="width:${200 + days * 32}px"><thead><tr>${headerHtml}</tr></thead><tbody>${bodyHtml}</tbody></table>`;
 
@@ -5712,6 +5779,8 @@ document.addEventListener('click', (e) => {
     case 'add-category': addCategoryFromInput(t.dataset.select); break;
     case 'cat-filter': setCatFilter(t.dataset.cat); break;
     case 'sched-cat-filter': setSchedCatFilter(t.dataset.cat); break;
+    case 'archive-cat-filter': setArchiveCatFilter(t.dataset.cat); break;
+    case 'gantt-proj-filter': setGanttProjectFilter(id); break;
     case 'open-cat-manage': openCategoryManageModal(); break;
     case 'save-cat-names': saveCategoryNames(); break;
     case 'cat-manage-add': addCategoryInManage(); break;
