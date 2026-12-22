@@ -1017,6 +1017,15 @@ body {
 .cat-add-line { display: flex; gap: 8px; margin-top: 8px; align-items: stretch; }
 .cat-add-line .form-input { flex: 1; min-width: 0; }
 .cat-add-btn { flex: 0 0 auto; white-space: nowrap; padding: 8px 12px; font-size: 12px; }
+/* 第57轮：统一类别管理弹窗（改名 + 新增 + 每类项目数） */
+.cat-manage-link { float: right; font-size: 11px; color: var(--brown); cursor: pointer; letter-spacing: 0; text-decoration: underline; }
+.cat-manage-link:hover { color: var(--brown-dark); }
+.cat-manage-tip { font-size: 12px; color: var(--ink-2); background: var(--cream-2); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; line-height: 1.6; }
+.cat-manage-list { display: flex; flex-direction: column; gap: 10px; max-height: 340px; overflow-y: auto; }
+.cat-manage-row { display: flex; align-items: center; gap: 10px; }
+.cat-manage-row .form-input { flex: 1; min-width: 0; }
+.cat-manage-count { flex: 0 0 auto; font-size: 11px; color: var(--ink-3); min-width: 52px; text-align: right; }
+.cat-manage-add { border-top: 1px dashed var(--line-2); margin-top: 14px; padding-top: 14px; }
 .form-textarea { resize: vertical; min-height: 80px; }
 .form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .toast {
@@ -2748,7 +2757,7 @@ function setCatFilter(key) {
 function renderCatSidebar(projects) {
   const box = $('#catSidebar');
   if (!box) return;
-  const rows = [`<div class="cat-nav-title">按类别筛选</div>`,
+  const rows = [`<div class="cat-nav-title">按类别筛选 <span class="cat-manage-link" data-act="open-cat-manage" title="修改类别名称 / 新增类别">管理</span></div>`,
     `<div class="cat-nav-item cat-nav-all ${activeCatFilter === '__all__' ? 'active' : ''}" data-act="cat-filter" data-cat="__all__"><span class="cat-nav-dot"></span><span>全部</span><span class="cat-nav-count">${projects.length}</span></div>`];
   getCategories().forEach(c => {
     const n = projects.filter(p => projectInCategory(p, c.key)).length;
@@ -3075,7 +3084,7 @@ function renderSchedCatFilter() {
   const names = { __all__: '全部' };
   getCategories().forEach(c => { names[c.key] = c.name; });
   const chips = ['__all__'].concat(getCategories().map(c => c.key));
-  box.innerHTML = '<span class="sched-cat-label">按类别筛选</span>' + chips.map(k =>
+  box.innerHTML = '<span class="sched-cat-label">按类别筛选</span><span class="cat-manage-link" data-act="open-cat-manage" title="修改类别名称 / 新增类别">管理类别</span>' + chips.map(k =>
     `<span class="sched-cat-chip ${k === activeSchedCat ? 'active' : ''}" data-act="sched-cat-filter" data-cat="${esc(k)}" title="只看「${esc(names[k] || k)}」的项目排期，再点一次回到全部">${esc(names[k] || k)}</span>`
   ).join('');
 }
@@ -4272,6 +4281,83 @@ function addCategoryFromInput(selectId) {
   input.value = '';
   toast('已新增类别：' + name, 'success');
   renderProjects(); renderArchive(); renderSchedule(); /* 第56轮：同步刷新排期表顶部的类别筛选条 */
+}
+/* ===== 第57轮：统一类别管理弹窗（改名同步存量 / 新增 / 每类项目数） =====
+   口径（用户拍板）：改名 = 清单名 + 所有项目 category + 排期表 info.category 一起改，
+   只改类别文字字段，不动任务/日期/进度/归档等任何业务数据。 */
+function openCategoryManageModal(draft) {
+  const projects = state.projects.filter(p => !p.archived);
+  const rows = getCategories().map(c => {
+    const n = projects.filter(p => projectInCategory(p, c.key)).length;
+    const val = (draft && draft[c.key] !== undefined) ? draft[c.key] : c.name; /* 重开时恢复未保存的输入 */
+    return `<div class="cat-manage-row" data-cat-key="${esc(c.key)}"><span class="cat-nav-dot" style="background:${esc(c.color || '#70513A')}"></span><input class="form-input cat-name-input" value="${esc(val)}" placeholder="类别名称" data-enter-cat-save="1"><span class="cat-manage-count">${n} 个项目</span></div>`;
+  }).join('');
+  openModal('管理项目类别', `
+    <div class="cat-manage-tip">在这里改类别名称，会同步更新所有项目和排期表上的类别文字。只改类别文字，不动任务、日期和进度。项目和排期表用的是同一份类别清单，改一次两处一起生效。</div>
+    <div class="cat-manage-list">${rows}</div>
+    <div class="cat-manage-add">
+      <div class="cat-add-line"><input class="form-input" id="cm-newcat" placeholder="新增类别，例如：护肤类"><button type="button" class="btn ghost cat-add-btn" data-act="cat-manage-add">＋ 新增类别</button></div>
+    </div>
+  `, `<button class="btn ghost" data-act="modal-close">取消</button><button class="btn" data-act="save-cat-names">保存修改</button>`);
+}
+function saveCategoryNames() {
+  const rows = document.querySelectorAll('.cat-manage-row[data-cat-key]');
+  const cats = getCategories();
+  const names = [];
+  rows.forEach((row, i) => {
+    const c = cats[i];
+    if (!c) return;
+    const val = (row.querySelector('.cat-name-input') || {}).value || '';
+    const name = val.trim();
+    if (!name) { toast('类别名称不能为空', 'error'); return; }
+    names.push({ key: row.dataset.catKey, name });
+  });
+  if (names.some(n => !n.name)) return;
+  if (new Set(names.map(n => n.name)).size !== names.length) { toast('类别名称不能重复', 'error'); return; }
+  let changed = 0;
+  names.forEach(n => {
+    const c = cats.find(x => x.key === n.key);
+    if (!c || c.name === n.name) return;
+    const oldName = c.name;
+    c.name = n.name;
+    changed++;
+    /* 同步存量文字：项目卡片 category + 排期表 info.category；只改文字，不动业务数据 */
+    state.projects.forEach(p => {
+      const belongs = p.categoryKey === n.key || p.category === oldName; /* 归属该类别（key 或旧名） */
+      if (belongs) p.category = n.name;
+      const s = state.schedule[p.id];
+      if (s && s.info && (belongs || s.info.category === oldName)) s.info.category = n.name;
+    });
+  });
+  if (changed) {
+    saveLocal();
+    renderProjects(); renderArchive(); renderSchedule(); renderOverview(); renderGantt();
+  }
+  closeModal();
+  toast(changed ? `已更新 ${changed} 个类别名称，项目和排期表已同步` : '类别名称没有变化', changed ? 'success' : 'info');
+}
+function addCategoryInManage() {
+  const input = $('#cm-newcat');
+  if (!input) return;
+  const name = input.value.trim();
+  if (!name) { toast('请输入类别名称', 'error'); return; }
+  const cats = getCategories();
+  if (cats.some(c => c.name === name)) { toast('该类别已存在', 'info'); input.value = ''; return; }
+  /* 先收集弹窗里尚未保存的改名，重开后恢复，避免用户白改 */
+  const draft = {};
+  document.querySelectorAll('.cat-manage-row[data-cat-key]').forEach(row => {
+    const el = row.querySelector('.cat-name-input');
+    if (el) draft[row.dataset.catKey] = el.value;
+  });
+  const used = new Set(cats.map(c => c.color));
+  const color = CAT_PALETTE.find(c => !used.has(c)) || CAT_PALETTE[cats.length % CAT_PALETTE.length];
+  const key = 'c_' + Date.now().toString(36);
+  if (!Array.isArray(state.categories)) state.categories = DEFAULT_CATEGORIES.map(x => ({ ...x }));
+  state.categories.push({ key, name, color });
+  saveLocal();
+  renderProjects(); renderArchive(); renderSchedule();
+  openCategoryManageModal(draft);
+  toast('已新增类别：' + name, 'success');
 }
 /* 排期表最早的开始时间（cnDate 格式），无有效日期返回 null */
 function earliestExecStart(pid) {
@@ -5626,6 +5712,9 @@ document.addEventListener('click', (e) => {
     case 'add-category': addCategoryFromInput(t.dataset.select); break;
     case 'cat-filter': setCatFilter(t.dataset.cat); break;
     case 'sched-cat-filter': setSchedCatFilter(t.dataset.cat); break;
+    case 'open-cat-manage': openCategoryManageModal(); break;
+    case 'save-cat-names': saveCategoryNames(); break;
+    case 'cat-manage-add': addCategoryInManage(); break;
     case 'save-sub': saveSubSection(pid); break;
     case 'add-exec-task': addExecTask(currentScheduleProject); break;
     case 'toggle-exec-status': toggleExecStatus(id); break;
@@ -5941,6 +6030,11 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.dataset && e.target.dataset.enterCat) {
     e.preventDefault();
     addCategoryFromInput(e.target.dataset.enterCat);
+  }
+  /* 第57轮：类别管理弹窗的改名输入框回车 = 保存全部改名 */
+  if (e.key === 'Enter' && e.target.dataset && e.target.dataset.enterCatSave) {
+    e.preventDefault();
+    saveCategoryNames();
   }
 });
 
