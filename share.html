@@ -1508,7 +1508,7 @@ body {
    ===================================================================== */
 /* 第59轮：分享演示版 —— 同步关闭、独立存储键、示例数据，与主工作台完全隔离 */
 const IS_SHARE_DEMO = true;
-const STORAGE_KEY = 'workbench_share_demo_v2';
+const STORAGE_KEY = 'workbench_share_demo_v3';
 
 const defaultState = {
   user: { name: '演示员', avatar: '演', avatarImg: '', avatarKey: '' },
@@ -6504,6 +6504,7 @@ document.addEventListener('click', (e) => {
    INIT
    ===================================================================== */
 async function init() {
+  if (IS_SHARE_DEMO) { try { localStorage.removeItem('workbench_share_demo_v2'); localStorage.removeItem('workbench_share_demo_sync_pwd'); } catch (e) {} } /* 升版：清掉旧演示存档 */
   if (_freshSeed) seedShareDemo(state); /* 演示版：首次打开注入示例排期，先于首屏渲染 */
   renderUser(); renderQuote(); renderAll();
   $$('.history-day').forEach(d => d.classList.add('open'));
